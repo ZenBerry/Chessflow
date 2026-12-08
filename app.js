@@ -1,0 +1,346 @@
+let tree = new MoveTree();
+let importedPgn;
+const byId = id => document.getElementById(id);
+const board = byId("board");
+const squares = byId("squares");
+const pieces = byId("pieces");
+const promotion = byId("promotion");
+const back = byId("back");
+const forward = byId("forward");
+const moveList = byId("move-list");
+const pgnDialog = byId("pgn-dialog");
+const pgnSource = byId("pgn-source");
+const pgnFile = byId("pgn-file");
+const pgnError = byId("pgn-error");
+const pgnSubmit = byId("submit-pgn");
+const glyphs = { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
+const names = { k: "king", q: "queen", r: "rook", b: "bishop", n: "knight", p: "pawn" };
+const colorName = color => color === "w" ? "White" : "Black";
+const pieceElements = new Map();
+const squareButtons = [];
+let selected = null;
+let drag = null;
+let suppressClick = false;
+
+for (let square = 0; square < 64; square++) {
+  const x = square % 8;
+  const y = Math.floor(square / 8);
+  const button = document.createElement("button");
+  button.type = "button";
+  button.dataset.square = square;
+  button.className = "square " + ((x + y) % 2 ? "dark" : "light");
+  if (x === 0) button.append(coordinate(8 - y, "rank"));
+  if (y === 7) button.append(coordinate("abcdefgh"[x], "file"));
+  squares.append(button);
+  squareButtons.push(button);
+}
+
+function coordinate(label, kind) {
+  const element = document.createElement("span");
+  element.className = "coordinate " + kind;
+  element.textContent = label;
+  element.setAttribute("aria-hidden", "true");
+  return element;
+}
+
+function pieceTransform(square, dx = 0, dy = 0) {
+  const x = (square % 8) * 100;
+  const y = Math.floor(square / 8) * 100;
+  return `translate(calc(${x}% + ${dx}px), calc(${y}% + ${dy}px))`;
+}
+
+function renderPieces(position, previous) {
+  const live = new Set();
+  position.board.forEach((piece, square) => {
+    if (!piece) return;
+    live.add(piece.id);
+    let view = pieceElements.get(piece.id);
+    if (!view) {
+      view = { element: document.createElement("span"), removal: null };
+      view.element.className = "piece" + (piece.color === "w" ? " white" : "");
+      view.element.style.transform = pieceTransform(square);
+      pieceElements.set(piece.id, view);
+      pieces.append(view.element);
+    }
+    clearTimeout(view.removal);
+    view.removal = null;
+    view.element.classList.remove("departing", "dragging");
+    view.element.textContent = glyphs[piece.type];
+    view.element.style.zIndex = previous && previous.board[square]?.id !== piece.id ? "2" : "1";
+    view.element.style.transform = pieceTransform(square);
+  });
+
+  for (const [id, view] of pieceElements) {
+    if (live.has(id) || view.removal !== null) continue;
+    view.element.classList.remove("dragging");
+    view.element.classList.add("departing");
+    view.element.style.zIndex = "0";
+    view.removal = setTimeout(() => {
+      view.element.remove();
+      pieceElements.delete(id);
+    }, 170);
+  }
+}
+
+function renderSquares() {
+  const { position, move, available } = tree.current;
+  const checked = Chess.inCheck(position);
+  const targets = new Set(available.filter(move => move.from === selected).map(move => move.to));
+  position.board.forEach((piece, square) => {
+    const button = squareButtons[square];
+    const isTarget = targets.has(square);
+    const isSelected = selected === square;
+    button.classList.toggle("last", move?.from === square || move?.to === square);
+    button.classList.toggle("selected", isSelected);
+    button.classList.toggle("target", isTarget);
+    button.classList.toggle("capture", isTarget && Boolean(piece));
+    button.classList.toggle("check", checked && piece?.type === "k" && piece.color === position.turn);
+    const label = piece ? `${Chess.name(square)}, ${colorName(piece.color)} ${names[piece.type]}` : Chess.name(square);
+    button.setAttribute("aria-label", isTarget ? label + ", legal destination" : label);
+    button.setAttribute("aria-pressed", isSelected);
+  });
+}
+
+function renderPanel() {
+  const { position, parent, preferred, children, available } = tree.current;
+  const color = colorName(position.turn);
+  const check = Chess.inCheck(position);
+  byId("turn-stone").classList.toggle("black", position.turn === "b");
+  byId("position-title").textContent = available.length
+    ? color + " to move"
+    : check ? colorName(position.turn === "w" ? "b" : "w") + " wins" : "Stalemate";
+  byId("position-detail").textContent = !parent
+    ? importedPgn?.tags.has("FEN") ? "PGN starting position" : "Starting position"
+    : !available.length && check ? "Checkmate"
+    : `Move ${position.number}${check ? " · Check" : ""}`;
+  back.disabled = !parent;
+  forward.disabled = !preferred;
+
+  byId("variations").hidden = !preferred;
+  const variationList = byId("variation-list");
+  variationList.replaceChildren();
+  if (preferred) {
+    const choices = [preferred, ...Array.from(children.values()).filter(node => node !== preferred)];
+    for (const node of choices) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "variation" + (node === preferred ? " preferred" : "");
+      button.textContent = node.san;
+      if (node === preferred) button.title = "Forward follows this move";
+      button.addEventListener("click", () => changePosition(() => tree.visitChild(node)));
+      variationList.append(button);
+    }
+  }
+
+  const path = tree.line();
+  byId("empty-line").hidden = path.length > 0;
+  moveList.replaceChildren();
+  let row;
+  for (const node of path) {
+    const { turn, number } = node.parent.position;
+    if (!row || turn === "w") {
+      row = document.createElement("li");
+      const moveNumber = document.createElement("span");
+      moveNumber.className = "move-number";
+      moveNumber.textContent = number + ".";
+      row.append(moveNumber);
+      moveList.append(row);
+    }
+    const label = document.createElement("span");
+    label.className = "move " + (turn === "w" ? "white-move" : "black-move");
+    if (node === tree.current) {
+      label.classList.add("current");
+      label.setAttribute("aria-current", "step");
+    }
+    label.textContent = node.san;
+    row.append(label);
+  }
+  moveList.scrollTop = moveList.scrollHeight;
+}
+
+function render(previous) {
+  renderPieces(tree.current.position, previous);
+  renderSquares();
+  renderPanel();
+}
+
+function changePosition(change) {
+  cancelDrag();
+  const previous = tree.current.position;
+  if (!change()) return;
+  selected = null;
+  render(previous);
+}
+
+function moveTo(square) {
+  const moves = tree.current.available.filter(move => move.from === selected && move.to === square);
+  if (!moves.length) return false;
+  if (moves.length === 1) {
+    changePosition(() => tree.play(moves[0]));
+  } else {
+    const color = tree.current.position.turn;
+    const choices = byId("promotion-choices");
+    choices.replaceChildren();
+    for (const move of moves) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "promotion-piece" + (color === "w" ? " white" : "");
+      button.textContent = glyphs[move.promotion];
+      button.setAttribute("aria-label", "Promote to " + names[move.promotion]);
+      button.addEventListener("click", () => {
+        promotion.close();
+        changePosition(() => tree.play(move));
+      });
+      choices.append(button);
+    }
+    promotion.showModal();
+  }
+  return true;
+}
+
+function selectSquare(square) {
+  const { position } = tree.current;
+  if (selected !== null && moveTo(square)) return;
+  selected = selected !== square && position.board[square]?.color === position.turn ? square : null;
+  renderSquares();
+}
+
+function eventSquare(target) {
+  const button = target?.closest(".square");
+  return button ? Number(button.dataset.square) : null;
+}
+
+function cancelDrag() {
+  if (!drag) return;
+  const { element, from, pointer } = drag;
+  drag = null;
+  element.classList.remove("dragging");
+  element.style.transform = pieceTransform(from);
+  if (board.hasPointerCapture(pointer)) board.releasePointerCapture(pointer);
+}
+
+squares.addEventListener("click", event => {
+  if (suppressClick && event.detail > 0) return;
+  const square = eventSquare(event.target);
+  if (square !== null) selectSquare(square);
+});
+
+board.addEventListener("pointerdown", event => {
+  if (!event.isPrimary || event.button !== 0) return;
+  cancelDrag();
+  suppressClick = false;
+  const from = eventSquare(event.target);
+  const { position } = tree.current;
+  const piece = position.board[from];
+  if (piece?.color !== position.turn) return;
+  drag = {
+    from, pointer: event.pointerId, x: event.clientX, y: event.clientY,
+    element: pieceElements.get(piece.id).element, active: false
+  };
+});
+
+board.addEventListener("pointermove", event => {
+  if (event.pointerId !== drag?.pointer) return;
+  if (!event.buttons) {
+    cancelDrag();
+    return;
+  }
+  const dx = event.clientX - drag.x;
+  const dy = event.clientY - drag.y;
+  if (!drag.active) {
+    if (Math.hypot(dx, dy) < 5) return;
+    drag.active = true;
+    suppressClick = true;
+    board.setPointerCapture(event.pointerId);
+    drag.element.classList.add("dragging");
+    selected = drag.from;
+    renderSquares();
+  }
+  drag.element.style.transform = pieceTransform(drag.from, dx, dy);
+});
+
+board.addEventListener("pointerup", event => {
+  if (event.pointerId !== drag?.pointer) return;
+  const { active, element, from } = drag;
+  drag = null;
+  if (!active) return;
+  element.classList.remove("dragging");
+  const target = document.elementFromPoint(event.clientX, event.clientY);
+  const square = eventSquare(target);
+  if (square === null || !moveTo(square) || promotion.open) {
+    element.style.transform = pieceTransform(from);
+  }
+});
+
+board.addEventListener("pointercancel", cancelDrag);
+board.addEventListener("lostpointercapture", cancelDrag);
+byId("cancel-promotion").addEventListener("click", () => promotion.close());
+byId("open-pgn").addEventListener("click", () => {
+  pgnSource.value = "";
+  pgnFile.value = "";
+  pgnError.textContent = "";
+  pgnSubmit.disabled = false;
+  byId("pgn-replace").hidden = !tree.root.children.size && !importedPgn;
+  pgnDialog.showModal();
+});
+byId("close-pgn").addEventListener("click", () => pgnDialog.close());
+pgnFile.addEventListener("change", async () => {
+  const file = pgnFile.files[0];
+  if (!file) {
+    pgnSubmit.disabled = false;
+    return;
+  }
+  pgnError.textContent = "";
+  pgnSubmit.disabled = true;
+  const readingCurrentFile = () => pgnDialog.open && pgnFile.files[0] === file;
+  try {
+    const source = await file.text();
+    if (readingCurrentFile()) pgnSource.value = source;
+  } catch {
+    if (readingCurrentFile()) pgnError.textContent = "Could not read that file.";
+  } finally {
+    if (readingCurrentFile()) pgnSubmit.disabled = false;
+  }
+});
+byId("pgn-form").addEventListener("submit", event => {
+  event.preventDefault();
+  let game;
+  try {
+    game = Pgn.read(pgnSource.value);
+  } catch (error) {
+    pgnError.textContent = error.message;
+    return;
+  }
+  cancelDrag();
+  for (const view of pieceElements.values()) clearTimeout(view.removal);
+  pieceElements.clear();
+  pieces.replaceChildren();
+  selected = null;
+  importedPgn = game;
+  tree = game.tree;
+  pgnDialog.close();
+  render();
+});
+byId("export-pgn").addEventListener("click", () => {
+  const blob = new Blob([Pgn.write(tree, importedPgn)], { type: "application/x-chess-pgn" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "chessflow.pgn";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+back.addEventListener("click", () => changePosition(() => tree.back()));
+forward.addEventListener("click", () => changePosition(() => tree.forward()));
+document.addEventListener("keydown", event => {
+  if (promotion.open || pgnDialog.open || event.altKey || event.metaKey || event.ctrlKey) return;
+  if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+    event.preventDefault();
+    changePosition(() => event.key === "ArrowLeft" ? tree.back() : tree.forward());
+  }
+});
+
+new ResizeObserver(() => {
+  moveList.scrollTop = moveList.scrollHeight;
+}).observe(moveList);
+render();

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f3ed">
+  <title>Chessflow</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="chess.js"></script>
+  <script defer src="pgn.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <main class="workspace">
+    <header class="masthead">
+      <h1>Chess<span>flow</span></h1>
+      <div class="pgn-actions">
+        <button type="button" class="pgn-button" id="open-pgn">Import PGN</button>
+        <button type="button" class="pgn-button" id="export-pgn">Export PGN</button>
+      </div>
+    </header>
+
+    <div class="explorer">
+      <section class="board-frame" aria-label="Chessboard">
+        <div class="board" id="board">
+          <div class="squares" id="squares"></div>
+          <div class="pieces" id="pieces" aria-hidden="true"></div>
+        </div>
+      </section>
+
+      <aside class="panel" aria-label="Move explorer">
+        <div class="position">
+          <div class="turn-stone" id="turn-stone" aria-hidden="true"></div>
+          <div>
+            <p class="position-title" id="position-title" role="status">White to move</p>
+            <p class="position-detail" id="position-detail">Starting position</p>
+          </div>
+        </div>
+
+        <div class="navigation" aria-label="Replay controls">
+          <button type="button" class="nav-button" id="back" aria-keyshortcuts="ArrowLeft"><span class="arrow" aria-hidden="true">←</span> Back</button>
+          <button type="button" class="nav-button" id="forward" aria-keyshortcuts="ArrowRight">Forward <span class="arrow" aria-hidden="true">→</span></button>
+        </div>
+
+        <section class="variations" id="variations" hidden>
+          <h2>Continuations</h2>
+          <div class="variation-list" id="variation-list"></div>
+        </section>
+
+        <section class="line">
+          <h2>Current line</h2>
+          <p class="empty-line" id="empty-line">Play a move to start a line.</p>
+          <ol class="move-list" id="move-list" aria-label="Played moves"></ol>
+        </section>
+      </aside>
+    </div>
+  </main>
+
+  <dialog id="pgn-dialog" aria-labelledby="pgn-title">
+    <form id="pgn-form">
+      <div class="promotion-header">
+        <h2 id="pgn-title">Import PGN</h2>
+        <button type="button" class="close-dialog" id="close-pgn" aria-label="Close import">×</button>
+      </div>
+      <label for="pgn-source">Paste a game or choose a PGN file</label>
+      <textarea id="pgn-source" rows="7" spellcheck="false" autofocus></textarea>
+      <input type="file" id="pgn-file" aria-label="Choose a PGN file" accept=".pgn,.txt,text/plain,application/x-chess-pgn">
+      <p class="pgn-error" id="pgn-error" role="alert"></p>
+      <p class="pgn-hint" id="pgn-replace">Importing replaces the current move tree.</p>
+      <button type="submit" class="nav-button" id="submit-pgn">Import</button>
+    </form>
+  </dialog>
+
+  <dialog id="promotion" aria-labelledby="promotion-title">
+    <div class="promotion-header">
+      <h2 id="promotion-title">Promote pawn</h2>
+      <button type="button" class="close-dialog" id="cancel-promotion" aria-label="Cancel promotion">×</button>
+    </div>
+    <div class="promotion-choices" id="promotion-choices"></div>
+  </dialog>
+</body>
+</html>
