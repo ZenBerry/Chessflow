@@ -289,6 +289,28 @@ h1 span { color: #705989; }
   text-transform: uppercase;
 }
 
+.line-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+
+.line-heading h2 { margin: 0; }
+#current-position { min-height: 26px; }
+#current-position[aria-pressed="true"] { color: #235d46; border-color: #9dc1ae; background: #e7f2eb; }
+
+.position-marker {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: .4em;
+  border-radius: 50%;
+  background: #327956;
+  vertical-align: .12em;
+}
+
 .variation-list {
   display: flex;
   gap: 6px;

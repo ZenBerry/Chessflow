@@ -7,6 +7,7 @@ const pieces = byId("pieces");
 const promotion = byId("promotion");
 const back = byId("back");
 const forward = byId("forward");
+const currentPosition = byId("current-position");
 const moveList = byId("move-list");
 const pgnDialog = byId("pgn-dialog");
 const pgnSource = byId("pgn-source");
@@ -103,16 +104,20 @@ function renderSquares() {
 
 function renderPanel() {
   const { position, parent, preferred, children, available } = tree.current;
+  const isGamePosition = tree.current === tree.gamePosition;
   const color = colorName(position.turn);
   const check = Chess.inCheck(position);
   byId("turn-stone").classList.toggle("black", position.turn === "b");
   byId("position-title").textContent = available.length
     ? color + " to move"
     : check ? colorName(position.turn === "w" ? "b" : "w") + " wins" : "Stalemate";
-  byId("position-detail").textContent = !parent
+  const detail = byId("position-detail");
+  detail.textContent = !parent
     ? importedPgn?.tags.has("FEN") ? "PGN starting position" : "Starting position"
     : !available.length && check ? "Checkmate"
     : `Move ${position.number}${check ? " · Check" : ""}`;
+  if (!parent) markGamePosition(detail, tree.current);
+  currentPosition.setAttribute("aria-pressed", isGamePosition);
   back.disabled = !parent;
   forward.disabled = !preferred;
 
@@ -120,12 +125,12 @@ function renderPanel() {
   const variationList = byId("variation-list");
   variationList.replaceChildren();
   if (preferred) {
-    const choices = [preferred, ...Array.from(children.values()).filter(node => node !== preferred)];
-    for (const node of choices) {
+    for (const node of children.values()) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "variation" + (node === preferred ? " preferred" : "");
       button.textContent = node.san;
+      markGamePosition(button, node);
       if (node === preferred) button.title = "Forward follows this move";
       button.addEventListener("click", () => changePosition(() => tree.visitChild(node)));
       variationList.append(button);
@@ -153,9 +158,20 @@ function renderPanel() {
       label.setAttribute("aria-current", "step");
     }
     label.textContent = node.san;
+    markGamePosition(label, node);
     row.append(label);
   }
   moveList.scrollTop = moveList.scrollHeight;
+}
+
+function markGamePosition(element, node) {
+  if (node !== tree.gamePosition) return;
+  const marker = document.createElement("span");
+  marker.className = "position-marker";
+  marker.setAttribute("role", "img");
+  marker.setAttribute("aria-label", "Current game position");
+  marker.title = "Current game position";
+  element.append(marker);
 }
 
 function render(previous) {
@@ -332,6 +348,10 @@ byId("export-pgn").addEventListener("click", () => {
 });
 back.addEventListener("click", () => changePosition(() => tree.back()));
 forward.addEventListener("click", () => changePosition(() => tree.forward()));
+currentPosition.addEventListener("click", () => {
+  tree.gamePosition = tree.current;
+  renderPanel();
+});
 document.addEventListener("keydown", event => {
   if (promotion.open || pgnDialog.open || event.altKey || event.metaKey || event.ctrlKey) return;
   if (event.key === "ArrowLeft" || event.key === "ArrowRight") {

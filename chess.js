@@ -222,6 +222,7 @@ const Chess = (() => {
 
 class MoveTree {
   constructor(position = Chess.initial()) {
+    this.gamePosition = null;
     this.root = this.current = {
       position, available: Chess.all(position), parent: null, children: new Map(),
       preferred: null, move: null, san: "", depth: 0

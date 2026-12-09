@@ -96,9 +96,10 @@ const Pgn = (() => {
   }
 
   function write(tree, { tags = new Map(), notes = new Map(), end, result } = {}) {
-    const firstChild = node => node.children.values().next().value;
+    const activeLine = new Map(tree.line().map(node => [node.parent, node]));
+    const mainChild = node => activeLine.get(node) ?? node.children.values().next().value;
     let mainEnd = tree.root;
-    while (firstChild(mainEnd)) mainEnd = firstChild(mainEnd);
+    while (mainChild(mainEnd)) mainEnd = mainChild(mainEnd);
     const termination = mainEnd === end && result !== undefined ? result : resultFor(mainEnd);
 
     const headers = new Map([...roster, ...tags]);
@@ -131,11 +132,11 @@ const Pgn = (() => {
             printNumber = true;
           }
         }
-        node = firstChild(node);
+        node = mainChild(node);
         includeSiblings = true;
       }
     }
-    writeLine(firstChild(tree.root), true);
+    writeLine(mainChild(tree.root), true);
     tokens.push(termination);
     return header + "\n\n" + wrap(tokens) + "\n";
   }
