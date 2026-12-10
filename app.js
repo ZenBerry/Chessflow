@@ -8,6 +8,8 @@ const promotion = byId("promotion");
 const back = byId("back");
 const forward = byId("forward");
 const currentPosition = byId("current-position");
+const variationList = byId("variation-list");
+const emptyVariations = byId("empty-variations");
 const moveList = byId("move-list");
 const pgnDialog = byId("pgn-dialog");
 const pgnSource = byId("pgn-source");
@@ -121,20 +123,20 @@ function renderPanel() {
   back.disabled = !parent;
   forward.disabled = !preferred;
 
-  byId("variations").hidden = !preferred;
-  const variationList = byId("variation-list");
-  variationList.replaceChildren();
-  if (preferred) {
-    for (const node of children.values()) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "variation" + (node === preferred ? " preferred" : "");
-      button.textContent = node.san;
-      markGamePosition(button, node);
-      if (node === preferred) button.title = "Forward follows this move";
-      button.addEventListener("click", () => changePosition(() => tree.visitChild(node)));
-      variationList.append(button);
-    }
+  emptyVariations.hidden = children.size > 0;
+  variationList.replaceChildren(emptyVariations);
+  let shortcut = 0;
+  for (const node of children.values()) {
+    shortcut++;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "variation" + (node === preferred ? " preferred" : "");
+    button.textContent = shortcut <= 9 ? `${shortcut}. ${node.san}` : node.san;
+    if (shortcut <= 9) button.setAttribute("aria-keyshortcuts", shortcut);
+    markGamePosition(button, node);
+    if (node === preferred) button.title = "Forward follows this move";
+    button.addEventListener("click", () => changePosition(() => tree.visitChild(node)));
+    variationList.append(button);
   }
 
   const path = tree.line();
@@ -357,6 +359,11 @@ document.addEventListener("keydown", event => {
   if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
     event.preventDefault();
     changePosition(() => event.key === "ArrowLeft" ? tree.back() : tree.forward());
+  } else if (!event.repeat && /^[1-9]$/.test(event.key)) {
+    const node = [...tree.current.children.values()][Number(event.key) - 1];
+    if (!node) return;
+    event.preventDefault();
+    changePosition(() => tree.visitChild(node));
   }
 });
 

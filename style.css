@@ -313,18 +313,24 @@ h1 span { color: #705989; }
 
 .variation-list {
   display: flex;
+  align-items: flex-start;
   gap: 6px;
+  height: 47px;
   padding: 2px 3px 4px;
   margin: -2px -3px -4px;
   overflow-x: auto;
   scrollbar-width: thin;
 }
 
+.variation-list .empty-line { line-height: 29px; }
+
 .variation {
+  flex: none;
   min-height: 29px;
   border-color: var(--border);
   background: #fffcf8;
   font-size: .86rem;
+  white-space: nowrap;
 }
 
 .variation.preferred {
