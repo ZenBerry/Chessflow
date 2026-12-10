@@ -193,6 +193,26 @@ h1 span { color: #705989; }
 .piece.dragging { z-index: 3; transition: none; }
 .piece.departing { opacity: 0; }
 
+.clay-pieces :is(.piece, .promotion-piece) {
+  color: transparent;
+  -webkit-text-stroke: 0;
+  text-shadow: none;
+}
+
+.clay-pieces :is(.piece, .promotion-piece)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 100%;
+  aspect-ratio: 1;
+  background: url("clay-pieces.webp") var(--clay-x) var(--clay-y) / 400% 400%;
+  pointer-events: none;
+}
+
+.clay-pieces .promotion-piece { position: relative; }
+.clay-pieces .promotion-piece::after { width: min(100%, 42px); }
+
 .panel {
   display: flex;
   flex-direction: column;

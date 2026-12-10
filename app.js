@@ -17,6 +17,7 @@ const pgnFile = byId("pgn-file");
 const pgnError = byId("pgn-error");
 const pgnSubmit = byId("submit-pgn");
 const glyphs = { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
+const clayTypes = "kqbnr";
 const names = { k: "king", q: "queen", r: "rook", b: "bishop", n: "knight", p: "pawn" };
 const colorName = color => color === "w" ? "White" : "Black";
 const pieceElements = new Map();
@@ -52,6 +53,16 @@ function pieceTransform(square, dx = 0, dy = 0) {
   return `translate(calc(${x}% + ${dx}px), calc(${y}% + ${dy}px))`;
 }
 
+function setPieceIcon(element, { type, color, id }) {
+  // The atlas has two rows per color, ending with three pawn variants.
+  const index = type === "p" ? 5 + (id % 8) % 3 : clayTypes.indexOf(type);
+  const column = index % 4;
+  const row = Math.floor(index / 4) + (color === "b" ? 2 : 0);
+  element.textContent = glyphs[type];
+  element.style.setProperty("--clay-x", `${column * 100 / 3}%`);
+  element.style.setProperty("--clay-y", `${row * 100 / 3}%`);
+}
+
 function renderPieces(position, previous) {
   const live = new Set();
   position.board.forEach((piece, square) => {
@@ -68,7 +79,7 @@ function renderPieces(position, previous) {
     clearTimeout(view.removal);
     view.removal = null;
     view.element.classList.remove("departing", "dragging");
-    view.element.textContent = glyphs[piece.type];
+    setPieceIcon(view.element, piece);
     view.element.style.zIndex = previous && previous.board[square]?.id !== piece.id ? "2" : "1";
     view.element.style.transform = pieceTransform(square);
   });
@@ -203,7 +214,7 @@ function moveTo(square) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "promotion-piece" + (color === "w" ? " white" : "");
-      button.textContent = glyphs[move.promotion];
+      setPieceIcon(button, { type: move.promotion, color });
       button.setAttribute("aria-label", "Promote to " + names[move.promotion]);
       button.addEventListener("click", () => {
         promotion.close();
@@ -355,8 +366,16 @@ currentPosition.addEventListener("click", () => {
   renderPanel();
 });
 document.addEventListener("keydown", event => {
-  if (promotion.open || pgnDialog.open || event.altKey || event.metaKey || event.ctrlKey) return;
-  if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+  if (pgnDialog.open || event.altKey || event.ctrlKey) return;
+  const arrow = event.key === "ArrowLeft" || event.key === "ArrowRight";
+  if (event.metaKey) {
+    if (!arrow || event.shiftKey) return;
+    event.preventDefault();
+    if (!event.repeat) document.documentElement.classList.toggle("clay-pieces");
+    return;
+  }
+  if (promotion.open) return;
+  if (arrow) {
     event.preventDefault();
     changePosition(() => event.key === "ArrowLeft" ? tree.back() : tree.forward());
   } else if (!event.repeat && /^[1-9]$/.test(event.key)) {
