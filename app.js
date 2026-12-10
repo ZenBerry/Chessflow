@@ -17,7 +17,7 @@ const pgnFile = byId("pgn-file");
 const pgnError = byId("pgn-error");
 const pgnSubmit = byId("submit-pgn");
 const glyphs = { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
-const clayTypes = "kqbnr";
+const clayTypes = "kqbnrp";
 const names = { k: "king", q: "queen", r: "rook", b: "bishop", n: "knight", p: "pawn" };
 const colorName = color => color === "w" ? "White" : "Black";
 const pieceElements = new Map();
@@ -53,13 +53,12 @@ function pieceTransform(square, dx = 0, dy = 0) {
   return `translate(calc(${x}% + ${dx}px), calc(${y}% + ${dy}px))`;
 }
 
-function setPieceIcon(element, { type, color, id }) {
-  // The atlas has two rows per color, ending with three pawn variants.
-  const index = type === "p" ? 5 + (id % 8) % 3 : clayTypes.indexOf(type);
-  const column = index % 4;
-  const row = Math.floor(index / 4) + (color === "b" ? 2 : 0);
+function setPieceIcon(element, { type, color }) {
+  const index = clayTypes.indexOf(type);
+  const column = index % 3;
+  const row = Math.floor(index / 3) + (color === "b" ? 2 : 0);
   element.textContent = glyphs[type];
-  element.style.setProperty("--clay-x", `${column * 100 / 3}%`);
+  element.style.setProperty("--clay-x", `${column * 50}%`);
   element.style.setProperty("--clay-y", `${row * 100 / 3}%`);
 }
 
@@ -366,12 +365,14 @@ currentPosition.addEventListener("click", () => {
   renderPanel();
 });
 document.addEventListener("keydown", event => {
-  if (pgnDialog.open || event.altKey || event.ctrlKey) return;
+  if (pgnDialog.open || event.ctrlKey) return;
   const arrow = event.key === "ArrowLeft" || event.key === "ArrowRight";
-  if (event.metaKey) {
-    if (!arrow || event.shiftKey) return;
+  if (event.metaKey || event.altKey) {
+    if (!arrow || event.shiftKey || (event.metaKey && event.altKey)) return;
     event.preventDefault();
-    if (!event.repeat) document.documentElement.classList.toggle("clay-pieces");
+    if (event.repeat) return;
+    if (event.metaKey) document.documentElement.classList.toggle("clay-pieces");
+    else board.classList.toggle("lavender-board");
     return;
   }
   if (promotion.open) return;
