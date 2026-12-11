@@ -1,5 +1,5 @@
-let tree = new MoveTree();
-let importedPgn;
+const saveKey = "chessflow.game.v1";
+let { tree, importedPgn } = loadGame() ?? { tree: new MoveTree() };
 const byId = id => document.getElementById(id);
 const board = byId("board");
 const squares = byId("squares");
@@ -192,11 +192,85 @@ function render(previous) {
   renderPanel();
 }
 
+function saveGame() {
+  try {
+    const nodes = [tree.root];
+    for (const node of nodes) {
+      for (const child of node.children.values()) nodes.push(child);
+    }
+    const ids = new Map(nodes.map((node, id) => [node, id]));
+    const pgn = importedPgn && {
+      tags: [...importedPgn.tags],
+      notes: [...importedPgn.notes].map(([node, note]) => [ids.get(node), note]),
+      end: ids.get(importedPgn.end),
+      result: importedPgn.result
+    };
+    localStorage.setItem(saveKey, JSON.stringify({
+      moves: nodes.map(node => [
+        ids.get(node.parent) ?? null,
+        node.move ? Chess.key(node.move) : null,
+        ids.get(node.preferred) ?? null
+      ]),
+      current: ids.get(tree.current),
+      gamePosition: ids.get(tree.gamePosition) ?? null,
+      pgn
+    }));
+  } catch {
+    // The game remains playable when browser storage is unavailable or full.
+  }
+}
+
+function loadGame() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(saveKey));
+    if (!saved) return;
+    const { moves, current, gamePosition, pgn } = saved;
+    if (!Array.isArray(moves) || !moves.length) return;
+    const tags = pgn && new Map(pgn.tags);
+    const fen = tags?.get("FEN");
+    const tree = new MoveTree(fen === undefined ? undefined : Chess.fromFEN(fen));
+    const nodes = [tree.root];
+    const nodeAt = id => Number.isInteger(id) ? nodes[id] : undefined;
+    for (const [parentId, key] of moves.slice(1)) {
+      const parent = nodeAt(parentId);
+      const move = parent?.available.find(move => Chess.key(move) === key);
+      if (!move || parent.children.has(key)) return;
+      tree.current = parent;
+      tree.play(move);
+      nodes.push(tree.current);
+    }
+    for (const [id, [, , preferredId]] of moves.entries()) {
+      const preferred = preferredId === null ? null : nodeAt(preferredId);
+      if (preferred !== null && preferred?.parent !== nodes[id]) return;
+      nodes[id].preferred = preferred;
+    }
+    if (!nodeAt(current) || (gamePosition !== null && !nodeAt(gamePosition))) return;
+    tree.current = nodeAt(current);
+    tree.gamePosition = nodeAt(gamePosition) ?? null;
+
+    if (!pgn) return { tree };
+    const { end, result } = pgn;
+    if (!nodeAt(end) || (result !== undefined && typeof result !== "string")) return;
+    if ([...tags.values()].some(value => typeof value !== "string")) return;
+    const notes = new Map();
+    for (const [id, note] of pgn.notes) {
+      if (!nodeAt(id) || ![note.before, note.after].every(parts =>
+        Array.isArray(parts) && parts.every(part => typeof part === "string")
+      )) return;
+      notes.set(nodeAt(id), note);
+    }
+    return { tree, importedPgn: { tree, tags, notes, end: nodeAt(end), result } };
+  } catch {
+    // A missing or unreadable save should never prevent startup.
+  }
+}
+
 function changePosition(change) {
   cancelDrag();
   const previous = tree.current.position;
   if (!change()) return;
   selected = null;
+  saveGame();
   render(previous);
 }
 
@@ -347,6 +421,7 @@ byId("pgn-form").addEventListener("submit", event => {
   importedPgn = game;
   tree = game.tree;
   pgnDialog.close();
+  saveGame();
   render();
 });
 byId("export-pgn").addEventListener("click", () => {
@@ -362,6 +437,7 @@ back.addEventListener("click", () => changePosition(() => tree.back()));
 forward.addEventListener("click", () => changePosition(() => tree.forward()));
 currentPosition.addEventListener("click", () => {
   tree.gamePosition = tree.current;
+  saveGame();
   renderPanel();
 });
 document.addEventListener("keydown", event => {
