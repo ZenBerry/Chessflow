@@ -378,6 +378,8 @@ h1 span { color: var(--accent); }
 
 .variation {
   position: relative;
+  -webkit-touch-callout: none;
+  user-select: none;
   flex: none;
   min-height: 29px;
   border-color: var(--border);

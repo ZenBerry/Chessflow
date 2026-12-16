@@ -146,7 +146,6 @@ function renderPanel() {
     button.type = "button";
     button.className = "variation" + (node === preferred ? " preferred" : "");
     button.textContent = shortcut <= 9 ? `${shortcut}. ${node.san}` : node.san;
-    if (shortcut <= 9) button.setAttribute("aria-keyshortcuts", shortcut);
     markGamePosition(button, node);
     const star = document.createElement("span");
     star.className = "continuation-star";
@@ -156,24 +155,7 @@ function renderPanel() {
     star.hidden = !node.starred;
     button.append(star);
     if (node === preferred) button.title = "Forward follows this move";
-    button.addEventListener("click", () => changePosition(() => tree.visitChild(node)));
-    if (continuationMenu.showPopover) {
-      button.setAttribute("aria-keyshortcuts", (shortcut <= 9 ? shortcut + " " : "") + "Shift+F10");
-      button.addEventListener("contextmenu", event => {
-        event.preventDefault();
-        const bounds = button.getBoundingClientRect();
-        const atPointer = event.clientX || event.clientY;
-        openContinuationMenu(node, button, star,
-          atPointer ? event.clientX : bounds.left, atPointer ? event.clientY : bounds.bottom);
-      });
-      button.addEventListener("keydown", event => {
-        if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
-        event.preventDefault();
-        if (event.repeat) return;
-        const { left, bottom } = button.getBoundingClientRect();
-        openContinuationMenu(node, button, star, left, bottom);
-      });
-    }
+    bindContinuation(button, node, star, shortcut);
     variationList.append(button);
   }
 
@@ -204,6 +186,74 @@ function renderPanel() {
   moveList.scrollTop = moveList.scrollHeight;
 }
 
+function bindContinuation(button, node, star, shortcut) {
+  const keys = shortcut <= 9 ? [shortcut] : [];
+  if (continuationMenu.showPopover) keys.push("Shift+F10");
+  if (keys.length) button.setAttribute("aria-keyshortcuts", keys.join(" "));
+
+  let press = null;
+  let held = false;
+  button.addEventListener("click", event => {
+    if (held && event.detail > 0) {
+      event.preventDefault();
+      if (starTarget?.button === button) toggleStar.focus({ preventScroll: true });
+      return;
+    }
+    changePosition(() => tree.visitChild(node));
+  });
+  if (!continuationMenu.showPopover) return;
+
+  function cancelPress(event) {
+    if (!press || (event && event.pointerId !== press.id)) return;
+    clearTimeout(press.timer);
+    press = null;
+  }
+
+  function openAtButton() {
+    const { left, bottom } = button.getBoundingClientRect();
+    openContinuationMenu(node, button, star, left, bottom + 4);
+  }
+
+  button.addEventListener("pointerdown", event => {
+    if (!event.isPrimary) return;
+    held = false;
+    cancelPress();
+    if (event.button !== 0) return;
+    const { pointerId: id, clientX: x, clientY: y } = event;
+    const timer = setTimeout(() => {
+      press = null;
+      if (!button.isConnected || pgnDialog.open || promotion.open) return;
+      held = true;
+      openAtButton();
+    }, 500);
+    press = { id, x, y, timer };
+  });
+  button.addEventListener("pointermove", event => {
+    if (event.pointerId === press?.id && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) {
+      cancelPress(event);
+    }
+  });
+  for (const type of ["pointerup", "pointercancel", "pointerleave", "lostpointercapture"]) {
+    button.addEventListener(type, cancelPress);
+  }
+  button.addEventListener("contextmenu", event => {
+    event.preventDefault();
+    if (held) return;
+    if (press || event.pointerType === "touch") held = true;
+    cancelPress();
+    if (event.clientX || event.clientY) {
+      openContinuationMenu(node, button, star, event.clientX, event.clientY);
+    } else {
+      openAtButton();
+    }
+  });
+  button.addEventListener("keydown", event => {
+    if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+    event.preventDefault();
+    if (!event.repeat) openAtButton();
+  });
+}
+
 function openContinuationMenu(node, button, star, x, y) {
   closeContinuationMenu();
   starTarget = { node, button, star };
@@ -230,10 +280,6 @@ toggleStar.addEventListener("click", () => {
   star.hidden = !node.starred;
   saveGame();
   closeContinuationMenu(true);
-});
-
-continuationMenu.addEventListener("focusout", event => {
-  if (!continuationMenu.contains(event.relatedTarget)) closeContinuationMenu();
 });
 
 document.addEventListener("pointerdown", event => {
@@ -516,8 +562,8 @@ currentPosition.addEventListener("click", () => {
   renderPanel();
 });
 document.addEventListener("keydown", event => {
-  if (starTarget && event.key === "Escape") {
-    event.preventDefault();
+  if (starTarget && (event.key === "Escape" || event.key === "Tab")) {
+    if (event.key === "Escape") event.preventDefault();
     closeContinuationMenu(true);
     return;
   }
