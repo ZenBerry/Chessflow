@@ -311,9 +311,9 @@ h1 span { color: var(--accent); }
 .arrow { font-size: 1.1rem; line-height: 1; }
 
 .nav-button:disabled {
-  color: #77707c;
-  border-color: #e9e2e8;
-  background: #f7f3f5;
+  color: color-mix(in srgb, var(--accent) 86%, white);
+  border-color: color-mix(in srgb, var(--accent-border) 50%, white);
+  background: color-mix(in srgb, var(--accent-soft) 40%, white);
   cursor: default;
 }
 
