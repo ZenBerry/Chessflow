@@ -10,6 +10,8 @@ const forward = byId("forward");
 const currentPosition = byId("current-position");
 const variationList = byId("variation-list");
 const emptyVariations = byId("empty-variations");
+const continuationMenu = byId("continuation-menu");
+const toggleStar = byId("toggle-star");
 const moveList = byId("move-list");
 const pgnDialog = byId("pgn-dialog");
 const pgnSource = byId("pgn-source");
@@ -25,6 +27,7 @@ const squareButtons = [];
 let selected = null;
 let drag = null;
 let suppressClick = false;
+let starTarget = null;
 
 for (let square = 0; square < 64; square++) {
   const x = square % 8;
@@ -115,6 +118,7 @@ function renderSquares() {
 }
 
 function renderPanel() {
+  closeContinuationMenu();
   const { position, parent, preferred, children, available } = tree.current;
   const isGamePosition = tree.current === tree.gamePosition;
   const color = colorName(position.turn);
@@ -144,8 +148,32 @@ function renderPanel() {
     button.textContent = shortcut <= 9 ? `${shortcut}. ${node.san}` : node.san;
     if (shortcut <= 9) button.setAttribute("aria-keyshortcuts", shortcut);
     markGamePosition(button, node);
+    const star = document.createElement("span");
+    star.className = "continuation-star";
+    star.setAttribute("role", "img");
+    star.setAttribute("aria-label", "Starred");
+    star.textContent = "★";
+    star.hidden = !node.starred;
+    button.append(star);
     if (node === preferred) button.title = "Forward follows this move";
     button.addEventListener("click", () => changePosition(() => tree.visitChild(node)));
+    if (continuationMenu.showPopover) {
+      button.setAttribute("aria-keyshortcuts", (shortcut <= 9 ? shortcut + " " : "") + "Shift+F10");
+      button.addEventListener("contextmenu", event => {
+        event.preventDefault();
+        const bounds = button.getBoundingClientRect();
+        const atPointer = event.clientX || event.clientY;
+        openContinuationMenu(node, button, star,
+          atPointer ? event.clientX : bounds.left, atPointer ? event.clientY : bounds.bottom);
+      });
+      button.addEventListener("keydown", event => {
+        if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+        event.preventDefault();
+        if (event.repeat) return;
+        const { left, bottom } = button.getBoundingClientRect();
+        openContinuationMenu(node, button, star, left, bottom);
+      });
+    }
     variationList.append(button);
   }
 
@@ -175,6 +203,42 @@ function renderPanel() {
   }
   moveList.scrollTop = moveList.scrollHeight;
 }
+
+function openContinuationMenu(node, button, star, x, y) {
+  closeContinuationMenu();
+  starTarget = { node, button, star };
+  toggleStar.textContent = node.starred ? "Remove star" : "Star";
+  continuationMenu.showPopover();
+  const { clientWidth, clientHeight } = document.documentElement;
+  const { offsetWidth, offsetHeight } = continuationMenu;
+  continuationMenu.style.left = `${Math.max(4, Math.min(x, clientWidth - offsetWidth - 4))}px`;
+  continuationMenu.style.top = `${Math.max(4, Math.min(y, clientHeight - offsetHeight - 4))}px`;
+}
+
+function closeContinuationMenu(restoreFocus = false) {
+  if (!starTarget) return;
+  const { button } = starTarget;
+  starTarget = null;
+  continuationMenu.hidePopover();
+  if (restoreFocus) button.focus({ preventScroll: true });
+}
+
+toggleStar.addEventListener("click", () => {
+  if (!starTarget) return;
+  const { node, star } = starTarget;
+  node.starred = !node.starred;
+  star.hidden = !node.starred;
+  saveGame();
+  closeContinuationMenu(true);
+});
+
+continuationMenu.addEventListener("focusout", event => {
+  if (!continuationMenu.contains(event.relatedTarget)) closeContinuationMenu();
+});
+
+document.addEventListener("pointerdown", event => {
+  if (!continuationMenu.contains(event.target)) closeContinuationMenu();
+});
 
 function markGamePosition(element, node) {
   if (node !== tree.gamePosition) return;
@@ -213,6 +277,7 @@ function saveGame() {
       ]),
       current: ids.get(tree.current),
       gamePosition: ids.get(tree.gamePosition) ?? null,
+      stars: nodes.filter(node => node.starred).map(node => ids.get(node)),
       pgn
     }));
   } catch {
@@ -224,7 +289,7 @@ function loadGame() {
   try {
     const saved = JSON.parse(localStorage.getItem(saveKey));
     if (!saved) return;
-    const { moves, current, gamePosition, pgn } = saved;
+    const { moves, current, gamePosition, stars, pgn } = saved;
     if (!Array.isArray(moves) || !moves.length) return;
     const tags = pgn && new Map(pgn.tags);
     const fen = tags?.get("FEN");
@@ -247,6 +312,12 @@ function loadGame() {
     if (!nodeAt(current) || (gamePosition !== null && !nodeAt(gamePosition))) return;
     tree.current = nodeAt(current);
     tree.gamePosition = nodeAt(gamePosition) ?? null;
+    if (Array.isArray(stars)) {
+      for (const id of stars) {
+        const node = nodeAt(id);
+        if (node?.parent) node.starred = true;
+      }
+    }
 
     if (!pgn) return { tree };
     const { end, result } = pgn;
@@ -307,9 +378,11 @@ function selectSquare(square) {
   renderSquares();
 }
 
-function eventSquare(target) {
-  const button = target?.closest(".square");
-  return button ? Number(button.dataset.square) : null;
+function squareAtPoint(clientX, clientY) {
+  const { left, top, width, height } = squares.getBoundingClientRect();
+  const file = Math.floor((clientX - left) * 8 / width);
+  const rank = Math.floor((clientY - top) * 8 / height);
+  return file >= 0 && file < 8 && rank >= 0 && rank < 8 ? rank * 8 + file : null;
 }
 
 function cancelDrag() {
@@ -323,7 +396,8 @@ function cancelDrag() {
 
 squares.addEventListener("click", event => {
   if (suppressClick && event.detail > 0) return;
-  const square = eventSquare(event.target);
+  const button = event.target.closest(".square");
+  const square = button ? Number(button.dataset.square) : squareAtPoint(event.clientX, event.clientY);
   if (square !== null) selectSquare(square);
 });
 
@@ -331,7 +405,7 @@ board.addEventListener("pointerdown", event => {
   if (!event.isPrimary || event.button !== 0) return;
   cancelDrag();
   suppressClick = false;
-  const from = eventSquare(event.target);
+  const from = squareAtPoint(event.clientX, event.clientY);
   const { position } = tree.current;
   const piece = position.board[from];
   if (piece?.color !== position.turn) return;
@@ -368,7 +442,7 @@ board.addEventListener("pointerup", event => {
   if (!active) return;
   element.classList.remove("dragging");
   const target = document.elementFromPoint(event.clientX, event.clientY);
-  const square = eventSquare(target);
+  const square = target === squares ? squareAtPoint(event.clientX, event.clientY) : null;
   if (square === null || !moveTo(square) || promotion.open) {
     element.style.transform = pieceTransform(from);
   }
@@ -376,6 +450,7 @@ board.addEventListener("pointerup", event => {
 
 board.addEventListener("pointercancel", cancelDrag);
 board.addEventListener("lostpointercapture", cancelDrag);
+document.addEventListener("dblclick", event => event.preventDefault());
 byId("cancel-promotion").addEventListener("click", () => promotion.close());
 byId("open-pgn").addEventListener("click", () => {
   pgnSource.value = "";
@@ -441,6 +516,11 @@ currentPosition.addEventListener("click", () => {
   renderPanel();
 });
 document.addEventListener("keydown", event => {
+  if (starTarget && event.key === "Escape") {
+    event.preventDefault();
+    closeContinuationMenu(true);
+    return;
+  }
   if (pgnDialog.open || event.ctrlKey) return;
   const arrow = event.key === "ArrowLeft" || event.key === "ArrowRight";
   if (event.metaKey || event.altKey) {
@@ -448,7 +528,7 @@ document.addEventListener("keydown", event => {
     event.preventDefault();
     if (event.repeat) return;
     if (event.metaKey) document.documentElement.classList.toggle("clay-pieces");
-    else board.classList.toggle("lavender-board");
+    else document.documentElement.classList.toggle("lavender-board");
     return;
   }
   if (promotion.open) return;
