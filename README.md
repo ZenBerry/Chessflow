@@ -1,6 +1,6 @@
 # Chessflow
 
-Explore chess games and alternate lines on an interactive board.
+Explore chess games and alternate lines on an interactive board. The idea is to make keyboard navigation more intuitive and the whole thing less cluttered than similar apps.
 
 ## Try a midgame fork
 
