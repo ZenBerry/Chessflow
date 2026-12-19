@@ -1,0 +1,11 @@
+[Event "Chessflow practice: Ruy Lopez"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "?"]
+[White "?"]
+[Black "?"]
+[Result "*"]
+[SetUp "1"]
+[FEN "r1bq1rk1/2p1bppp/p1np1n2/1p2p3/4P3/1BP2N1P/PP1P1PP1/RNBQR1K1 b - - 0 9"]
+
+9... Na5 {Chase the bishop.} (9... Nb8 {Reroute the knight via d7.} 10. d4 Nbd7) 10. Bc2 c5 *
